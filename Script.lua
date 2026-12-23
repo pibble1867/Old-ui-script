@@ -1,0 +1,420 @@
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TextChatService = game:GetService("TextChatService")
+local StarterGui = game:GetService("StarterGui")
+local GuiService = game:GetService("GuiService")
+local HttpService = game:GetService("HttpService")
+local CoreGui = game:GetService("CoreGui")
+
+if not game:IsLoaded() then game.Loaded:Wait() end
+local player = Players.LocalPlayer
+local env = (getgenv and getgenv()) or _G
+
+-- evita duplicados si se ejecuta dos veces
+if env.PIBBLE_CLEANUP then pcall(env.PIBBLE_CLEANUP) end
+
+---------------- guardado ----------------
+local FILE = "pibble67_oldui.json"
+local cfg = { mode = nil, hidden = false, x = 0.6, y = 0.45 }
+if env.PIBBLE_RESET then
+	pcall(function() delfile(FILE) end)
+	env.PIBBLE_RESET = nil
+elseif env.PIBBLE_CFG then
+	cfg = env.PIBBLE_CFG
+end
+pcall(function()
+	if isfile(FILE) then
+		for k, v in pairs(HttpService:JSONDecode(readfile(FILE))) do cfg[k] = v end
+	end
+end)
+local function save()
+	env.PIBBLE_CFG = cfg
+	return (pcall(function() writefile(FILE, HttpService:JSONEncode(cfg)) end))
+end
+
+---------------- utilidades ----------------
+local connections, alive = {}, true
+local function connect(signal, fn)
+	local c = signal:Connect(fn)
+	table.insert(connections, c)
+	return c
+end
+
+local function new(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+local function round(o, r) new("UICorner", { CornerRadius = UDim.new(0, r) }, o) end
+
+local guiParent
+pcall(function() guiParent = gethui() end)
+if not guiParent then
+	local ok = pcall(function() new("Folder", {}, CoreGui):Destroy() end)
+	guiParent = ok and CoreGui or player:WaitForChild("PlayerGui")
+end
+
+local function screen(name, order)
+	return new("ScreenGui", {
+		Name = name, ResetOnSpawn = false, IgnoreGuiInset = true,
+		DisplayOrder = order, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	}, guiParent)
+end
+
+local function notify(text)
+	pcall(function()
+		StarterGui:SetCore("SendNotification", { Title = "Old Roblox UI", Text = text, Duration = 5 })
+	end)
+end
+
+---------------- barra nueva de Roblox ----------------
+local hiddenBars = {}
+local showRealUntil = 0
+
+local function hideTopBar()
+	if os.clock() < showRealUntil then return end
+	pcall(function()
+		local app = CoreGui:FindFirstChild("TopBarApp")
+		if not app then return end
+		local list = app:GetDescendants()
+		table.insert(list, app)
+		for _, g in ipairs(list) do
+			if g:IsA("ScreenGui") and g.Enabled then
+				hiddenBars[g] = true
+				g.Enabled = false
+			end
+		end
+	end)
+end
+local function showTopBar()
+	for g in pairs(hiddenBars) do pcall(function() g.Enabled = true end) end
+end
+
+---------------- chat ----------------
+local chatConfig = {}
+pcall(function()
+	chatConfig.window = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
+	chatConfig.input = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
+	chatConfig.windowWas = chatConfig.window.Enabled
+	chatConfig.inputWas = chatConfig.input.Enabled
+end)
+local function defaultChat(on)
+	pcall(function() chatConfig.window.Enabled = on end)
+	pcall(function() chatConfig.input.Enabled = on end)
+end
+
+local hud = screen("PibbleOldHud", 50)
+
+local chatFrame = new("Frame", {
+	Position = UDim2.fromOffset(8, 46), Size = UDim2.new(0.33, 0, 0.36, 0),
+	BackgroundColor3 = Color3.fromRGB(30, 30, 30), BackgroundTransparency = 0.5,
+	BorderSizePixel = 0, Visible = false,
+}, hud)
+new("UISizeConstraint", { MinSize = Vector2.new(240, 130), MaxSize = Vector2.new(440, 240) }, chatFrame)
+
+local log = new("ScrollingFrame", {
+	Position = UDim2.fromOffset(4, 2), Size = UDim2.new(1, -8, 1, -36),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+	CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, chatFrame)
+new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, log)
+
+local box = new("TextBox", {
+	Position = UDim2.new(0, 4, 1, -30), Size = UDim2.new(1, -8, 0, 26),
+	BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.4, BorderSizePixel = 0,
+	PlaceholderText = 'To chat click here or press "/" key', Text = "",
+	PlaceholderColor3 = Color3.fromRGB(40, 40, 40), TextColor3 = Color3.new(0, 0, 0),
+	Font = Enum.Font.SourceSansBold, TextSize = 15, ClearTextOnFocus = false,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, chatFrame)
+new("UIPadding", { PaddingLeft = UDim.new(0, 5) }, box)
+
+local count = 0
+local function addLine(text)
+	count += 1
+	new("TextLabel", {
+		Size = UDim2.new(1, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1, RichText = true, TextWrapped = true,
+		Font = Enum.Font.SourceSansBold, TextSize = 15, Text = text,
+		TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.6,
+		TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = count,
+	}, log)
+	local labels = {}
+	for _, c in ipairs(log:GetChildren()) do
+		if c:IsA("TextLabel") then table.insert(labels, c) end
+	end
+	if #labels > 60 then
+		table.sort(labels, function(a, b) return a.LayoutOrder < b.LayoutOrder end)
+		labels[1]:Destroy()
+	end
+	task.defer(function() log.CanvasPosition = Vector2.new(0, 1e6) end)
+end
+addLine("Roblox automatically translates supported languages in chat")
+
+-- colores de nombre del chat clasico
+local nameColors = { "#FD2943", "#01A2FF", "#02B857", "#6B327C", "#DA8541", "#F5CD30", "#E8BAC8", "#D7C59A" }
+local function nameColor(name)
+	local value = 0
+	for i = 1, #name do
+		local c, r = string.byte(name, i), #name - i + 1
+		if #name % 2 == 1 then r -= 1 end
+		if r % 4 >= 2 then c = -c end
+		value += c
+	end
+	return nameColors[(value % #nameColors) + 1]
+end
+
+connect(TextChatService.MessageReceived, function(msg)
+	local prefix = msg.PrefixText or ""
+	local src = msg.TextSource
+	if src and not prefix:find("<font") then
+		local p = Players:GetPlayerByUserId(src.UserId)
+		prefix = ('<font color="%s">%s</font>'):format(nameColor(p and p.Name or src.Name), prefix)
+	end
+	addLine(prefix ~= "" and (prefix .. " " .. msg.Text) or msg.Text)
+end)
+
+connect(box.FocusLost, function(enter)
+	local text = box.Text
+	if not enter or text:match("^%s*$") then return end
+	box.Text = ""
+	task.spawn(function()
+		local ok = pcall(function()
+			local bar = chatConfig.input
+			local channel = bar and bar.TargetTextChannel
+			channel = channel or TextChatService.TextChannels:FindFirstChild("RBXGeneral")
+			channel:SendAsync(text)
+		end)
+		if not ok then addLine("No se pudo enviar el mensaje en este juego.") end
+	end)
+end)
+
+connect(UIS.InputBegan, function(input, processed)
+	if not processed and input.KeyCode == Enum.KeyCode.Slash and chatFrame.Visible then
+		task.defer(function() box:CaptureFocus() end)
+	end
+end)
+
+---------------- botones de arriba ----------------
+local function topButton(x, text)
+	return new("TextButton", {
+		Position = UDim2.fromOffset(x, 4), Size = UDim2.fromOffset(34, 34),
+		BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0,
+		Text = text, TextColor3 = Color3.new(1, 1, 1), TextSize = 20,
+		Font = Enum.Font.GothamBold, Visible = false,
+	}, hud)
+end
+local menuBtn = topButton(8, "≡")
+local chatBtn = topButton(48, "💬")
+local menuCorner = new("UICorner", {}, menuBtn)
+local chatCorner = new("UICorner", {}, chatBtn)
+
+local mode, chatOpen = nil, true
+
+local function refreshChat()
+	chatFrame.Visible = mode == "2020" and chatOpen
+	if mode == "2020" then defaultChat(false)
+	elseif mode == "2023" then defaultChat(chatOpen) end
+end
+
+local function applyMode(m)
+	mode, chatOpen = m, true
+	local old = m == "2020"
+	for _, b in ipairs({ menuBtn, chatBtn }) do
+		b.Visible = true
+		b.BackgroundTransparency = old and 0.5 or 0.3
+	end
+	-- 2020-2022 cuadrados, 2023-2024 redondos
+	menuCorner.CornerRadius = UDim.new(0, old and 8 or 17)
+	chatCorner.CornerRadius = UDim.new(0, old and 8 or 17)
+	hideTopBar()
+	refreshChat()
+	notify("Barra nueva oculta. UI " .. (old and "2020-2022" or "2023-2024") .. " activada.")
+end
+
+connect(chatBtn.Activated, function()
+	chatOpen = not chatOpen
+	refreshChat()
+end)
+
+connect(menuBtn.Activated, function()
+	pcall(function()
+		local vim = game:GetService("VirtualInputManager")
+		vim:SendKeyEvent(true, Enum.KeyCode.Escape, false, game)
+		vim:SendKeyEvent(false, Enum.KeyCode.Escape, false, game)
+	end)
+	task.wait(0.3)
+	if not GuiService.MenuIsOpen then
+		-- respaldo: muestra la barra real 6 s para tocar el menu
+		showRealUntil = os.clock() + 6
+		menuBtn.Visible, chatBtn.Visible = false, false
+		showTopBar()
+		task.delay(6, function()
+			if alive then menuBtn.Visible, chatBtn.Visible = true, true end
+		end)
+	end
+end)
+
+task.spawn(function()
+	while alive do
+		if mode then
+			hideTopBar()
+			if mode == "2020" then defaultChat(false) end
+		end
+		task.wait(1)
+	end
+end)
+
+---------------- limpieza ----------------
+local panelGui
+env.PIBBLE_CLEANUP = function()
+	alive = false
+	for _, c in ipairs(connections) do c:Disconnect() end
+	showTopBar()
+	if mode then
+		pcall(function() chatConfig.window.Enabled = chatConfig.windowWas end)
+		pcall(function() chatConfig.input.Enabled = chatConfig.inputWas end)
+	end
+	hud:Destroy()
+	if panelGui then panelGui:Destroy() end
+end
+
+---------------- oculto para siempre ----------------
+if cfg.hidden then
+	applyMode(cfg.mode or "2020")
+	return
+end
+
+---------------- icono 67 y panel ----------------
+panelGui = screen("PibblePanel", 100)
+
+local icon = new("TextButton", {
+	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(cfg.x, cfg.y),
+	Size = UDim2.fromOffset(46, 46), BackgroundColor3 = Color3.fromRGB(20, 20, 20),
+	Text = "67", Font = Enum.Font.FredokaOne, TextSize = 26, AutoButtonColor = false,
+}, panelGui)
+round(icon, 23)
+local stroke = new("UIStroke", { Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, icon)
+
+local panel = new("Frame", {
+	Size = UDim2.fromOffset(190, 178), BackgroundColor3 = Color3.fromRGB(255, 209, 223),
+	Visible = false, Active = true,
+}, panelGui)
+round(panel, 14)
+
+new("TextLabel", {
+	Position = UDim2.fromOffset(12, 6), Size = UDim2.new(1, -24, 0, 26), BackgroundTransparency = 1,
+	Text = "Old UI", Font = Enum.Font.GothamBold, TextSize = 15,
+	TextColor3 = Color3.fromRGB(70, 25, 45), TextXAlignment = Enum.TextXAlignment.Left,
+}, panel)
+
+local PINK, LIGHT = Color3.fromRGB(245, 165, 190), Color3.fromRGB(255, 238, 243)
+local function option(y, text)
+	local b = new("TextButton", {
+		Position = UDim2.fromOffset(10, y), Size = UDim2.new(1, -20, 0, 34),
+		BackgroundColor3 = LIGHT, Text = text, Font = Enum.Font.GothamBold, TextSize = 13,
+		TextColor3 = Color3.fromRGB(70, 25, 45), AutoButtonColor = false,
+	}, panel)
+	round(b, 9)
+	return b
+end
+local b2020 = option(36, "2020-2022 old ui")
+local b2023 = option(76, "2023-2024 old ui")
+local bHide = option(116, "Ocultar script para siempre")
+
+new("TextLabel", {
+	Position = UDim2.new(0, 0, 1, -22), Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1,
+	Text = "Made by :pibble1867", Font = Enum.Font.GothamMedium, TextSize = 11,
+	TextColor3 = Color3.fromRGB(170, 70, 110),
+}, panel)
+
+local function paint()
+	b2020.BackgroundColor3 = mode == "2020" and PINK or LIGHT
+	b2023.BackgroundColor3 = mode == "2023" and PINK or LIGHT
+end
+local function choose(m)
+	cfg.mode = m
+	save()
+	applyMode(m)
+	paint()
+end
+connect(b2020.Activated, function() choose("2020") end)
+connect(b2023.Activated, function() choose("2023") end)
+
+local confirming = false
+connect(bHide.Activated, function()
+	if not confirming then
+		confirming = true
+		bHide.Text = "Toca otra vez para confirmar"
+		task.delay(3, function()
+			confirming = false
+			if bHide.Parent then bHide.Text = "Ocultar script para siempre" end
+		end)
+		return
+	end
+	cfg.mode, cfg.hidden = mode or "2020", true
+	local saved = save()
+	if not mode then applyMode(cfg.mode) end
+	panelGui:Destroy()
+	notify(saved and "Script oculto para siempre. Solo queda la old UI."
+		or "Oculto por ahora: tu executor no permite guardar archivos.")
+end)
+
+local function placePanel()
+	local view = panelGui.AbsoluteSize
+	local c = icon.AbsolutePosition + icon.AbsoluteSize / 2
+	local x = c.X + 32
+	if x + 190 > view.X then x = c.X - 222 end
+	panel.Position = UDim2.fromOffset(
+		math.clamp(x, 0, math.max(0, view.X - 190)),
+		math.clamp(c.Y - 89, 0, math.max(0, view.Y - 178)))
+end
+
+-- arrastrar (mouse y tactil); un toque corto abre el panel
+local drag, startInput, startPos, moved
+connect(icon.InputBegan, function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch then
+		drag, startInput, startPos, moved = input, input.Position, icon.AbsolutePosition + icon.AbsoluteSize / 2, false
+	end
+end)
+connect(UIS.InputChanged, function(input)
+	if not drag then return end
+	if input ~= drag and not (drag.UserInputType == Enum.UserInputType.MouseButton1
+		and input.UserInputType == Enum.UserInputType.MouseMovement) then return end
+	local d = input.Position - startInput
+	if d.Magnitude > 8 then moved = true end
+	if moved then
+		local view = panelGui.AbsoluteSize
+		icon.Position = UDim2.fromScale(
+			math.clamp((startPos.X + d.X) / view.X, 0.03, 0.97),
+			math.clamp((startPos.Y + d.Y) / view.Y, 0.05, 0.95))
+		if panel.Visible then placePanel() end
+	end
+end)
+connect(UIS.InputEnded, function(input)
+	if not drag then return end
+	if input ~= drag and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+	drag = nil
+	if moved then
+		cfg.x, cfg.y = icon.Position.X.Scale, icon.Position.Y.Scale
+		save()
+	else
+		placePanel()
+		panel.Visible = not panel.Visible
+	end
+end)
+
+-- RGB
+connect(RunService.RenderStepped, function()
+	local color = Color3.fromHSV((os.clock() * 0.25) % 1, 0.9, 1)
+	icon.TextColor3 = color
+	stroke.Color = color
+end)
+
+if cfg.mode then
+	applyMode(cfg.mode)
+	paint()
+end
