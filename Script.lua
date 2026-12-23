@@ -20,7 +20,7 @@ if env.PIBBLE_CLEANUP then pcall(env.PIBBLE_CLEANUP) end
 
 ---------------- guardado ----------------
 local FILE = "pibble67_oldui.json"
-local cfg = { mode = nil, hidden = false, x = 0.6, y = 0.45 }
+local cfg = { mode = nil, hidden = false, light = false, x = 0.6, y = 0.45 }
 if env.PIBBLE_RESET then
 	pcall(function() delfile(FILE) end)
 	env.PIBBLE_RESET = nil
@@ -71,6 +71,61 @@ local function notify(text)
 	pcall(function()
 		StarterGui:SetCore("SendNotification", { Title = "Old Roblox UI", Text = text, Duration = 5 })
 	end)
+end
+
+---------------- iluminacion antigua ----------------
+-- "Compatibility" ahora es el tonemapper Retro; todo es solo visual (tu pantalla)
+local Lighting = game:GetService("Lighting")
+local lightOn, retro = false, nil
+local saved = {} -- [objeto] = { propiedad = valor original }
+local atmospheres = {}
+
+local function override(obj, prop, value)
+	pcall(function()
+		local old = obj[prop]
+		if old == value then return end
+		saved[obj] = saved[obj] or {}
+		if saved[obj][prop] == nil then saved[obj][prop] = old end
+		obj[prop] = value
+	end)
+end
+
+local function applyLighting()
+	if not retro or not retro.Parent then
+		pcall(function()
+			retro = new("ColorGradingEffect", { Name = "PibbleRetro", TonemapperPreset = Enum.TonemapperPreset.Retro }, Lighting)
+		end)
+	end
+	override(Lighting, "EnvironmentDiffuseScale", 0)
+	override(Lighting, "EnvironmentSpecularScale", 0)
+	override(Lighting, "ExposureCompensation", 0)
+	for _, parent in ipairs({ Lighting, workspace.CurrentCamera }) do
+		for _, e in ipairs(parent:GetChildren()) do
+			if e:IsA("BloomEffect") or e:IsA("SunRaysEffect") or e:IsA("DepthOfFieldEffect")
+				or (e:IsA("ColorGradingEffect") and e ~= retro) then
+				override(e, "Enabled", false)
+			elseif e:IsA("Atmosphere") then
+				atmospheres[e] = parent
+				e.Parent = nil
+			end
+		end
+	end
+end
+
+local function setLighting(on)
+	lightOn = on
+	if on then
+		-- solo algunos executors permiten cambiar Technology
+		pcall(function() sethiddenproperty(Lighting, "Technology", Enum.Technology.Compatibility) end)
+		applyLighting()
+		return
+	end
+	if retro then retro:Destroy() retro = nil end
+	for obj, props in pairs(saved) do
+		for prop, value in pairs(props) do pcall(function() obj[prop] = value end) end
+	end
+	for e, parent in pairs(atmospheres) do pcall(function() e.Parent = parent end) end
+	saved, atmospheres = {}, {}
 end
 
 ---------------- barra nueva de Roblox ----------------
@@ -290,21 +345,24 @@ connect(chatBtn.Activated, function()
 end)
 
 connect(menuBtn.Activated, function()
-	pcall(function()
-		local vim = game:GetService("VirtualInputManager")
-		vim:SendKeyEvent(true, Enum.KeyCode.Escape, false, game)
-		vim:SendKeyEvent(false, Enum.KeyCode.Escape, false, game)
-	end)
-	task.wait(0.3)
-	if not GuiService.MenuIsOpen then
-		-- respaldo: muestra la barra real 6 s para tocar el menu
-		showRealUntil = os.clock() + 6
-		menuBtn.Visible, chatBtn.Visible = false, false
-		showTopBar()
-		task.delay(6, function()
-			if alive then menuBtn.Visible, chatBtn.Visible = true, true end
+	-- en tactil NO se simulan teclas: Roblox creeria que usas teclado/mouse
+	-- y quitaria el joystick
+	if not UIS.TouchEnabled then
+		pcall(function()
+			local vim = game:GetService("VirtualInputManager")
+			vim:SendKeyEvent(true, Enum.KeyCode.Escape, false, game)
+			vim:SendKeyEvent(false, Enum.KeyCode.Escape, false, game)
 		end)
+		task.wait(0.3)
+		if GuiService.MenuIsOpen then return end
 	end
+	-- muestra la barra real 6 s para tocar el menu de Roblox
+	showRealUntil = os.clock() + 6
+	menuBtn.Visible, chatBtn.Visible = false, false
+	showTopBar()
+	task.delay(6, function()
+		if alive then menuBtn.Visible, chatBtn.Visible = true, true end
+	end)
 end)
 
 task.spawn(function()
@@ -313,6 +371,7 @@ task.spawn(function()
 			hideTopBar()
 			defaultChat(false)
 		end
+		if lightOn then pcall(applyLighting) end
 		task.wait(1)
 	end
 end)
@@ -323,6 +382,7 @@ env.PIBBLE_CLEANUP = function()
 	alive = false
 	for _, c in ipairs(connections) do c:Disconnect() end
 	showTopBar()
+	setLighting(false)
 	if mode then
 		pcall(function() chatConfig.window.Enabled = chatConfig.windowWas end)
 		pcall(function() chatConfig.input.Enabled = chatConfig.inputWas end)
@@ -332,6 +392,8 @@ env.PIBBLE_CLEANUP = function()
 end
 
 ---------------- oculto para siempre ----------------
+if cfg.light then setLighting(true) end
+
 if cfg.hidden then
 	applyMode(cfg.mode or "2020")
 	return
@@ -349,7 +411,7 @@ round(icon, 23)
 local stroke = new("UIStroke", { Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, icon)
 
 local panel = new("Frame", {
-	Size = UDim2.fromOffset(190, 178), BackgroundColor3 = Color3.fromRGB(255, 209, 223),
+	Size = UDim2.fromOffset(190, 218), BackgroundColor3 = Color3.fromRGB(255, 209, 223),
 	Visible = false, Active = true,
 }, panelGui)
 round(panel, 14)
@@ -372,7 +434,19 @@ local function option(y, text)
 end
 local b2020 = option(36, "2020-2022 old ui")
 local b2023 = option(76, "2023-2024 old ui")
-local bHide = option(116, "Ocultar script para siempre")
+local bLight = option(116, "")
+local bHide = option(156, "Ocultar script para siempre")
+local function paintLight()
+	bLight.Text = "Iluminacion antigua: " .. (lightOn and "ON" or "OFF")
+	bLight.BackgroundColor3 = lightOn and PINK or LIGHT
+end
+paintLight()
+connect(bLight.Activated, function()
+	setLighting(not lightOn)
+	cfg.light = lightOn
+	save()
+	paintLight()
+end)
 
 new("TextLabel", {
 	Position = UDim2.new(0, 0, 1, -22), Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1,
@@ -419,7 +493,7 @@ local function placePanel()
 	if x + 190 > view.X then x = c.X - 222 end
 	panel.Position = UDim2.fromOffset(
 		math.clamp(x, 0, math.max(0, view.X - 190)),
-		math.clamp(c.Y - 89, 0, math.max(0, view.Y - 178)))
+		math.clamp(c.Y - 109, 0, math.max(0, view.Y - 218)))
 end
 
 -- arrastrar (mouse y tactil); un toque corto abre el panel
