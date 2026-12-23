@@ -1,3 +1,7 @@
+--[[ Old UI 67  |  Made by :pibble1867
+     Borrar "para siempre": elimina el archivo pibble67_oldui.json de la carpeta
+     workspace de tu executor, o ejecuta antes: getgenv().PIBBLE_RESET = true ]]
+
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -108,16 +112,18 @@ end
 local hud = screen("PibbleOldHud", 50)
 
 local chatFrame = new("Frame", {
-	Position = UDim2.fromOffset(8, 46), Size = UDim2.new(0.33, 0, 0.36, 0),
+	Position = UDim2.fromOffset(8, 46), Size = UDim2.new(0.3, 0, 0.3, 0),
 	BackgroundColor3 = Color3.fromRGB(30, 30, 30), BackgroundTransparency = 0.5,
-	BorderSizePixel = 0, Visible = false,
+	BorderSizePixel = 0, Visible = false, Active = false,
 }, hud)
-new("UISizeConstraint", { MinSize = Vector2.new(240, 130), MaxSize = Vector2.new(440, 240) }, chatFrame)
+new("UISizeConstraint", { MinSize = Vector2.new(240, 120), MaxSize = Vector2.new(400, 200) }, chatFrame)
 
 local log = new("ScrollingFrame", {
 	Position = UDim2.fromOffset(4, 2), Size = UDim2.new(1, -8, 1, -36),
 	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
 	CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	-- no atrapa toques, asi el joystick sigue funcionando
+	Active = false, ScrollingEnabled = false, Selectable = false,
 }, chatFrame)
 new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, log)
 
@@ -213,10 +219,53 @@ local chatCorner = new("UICorner", {}, chatBtn)
 
 local mode, chatOpen = nil, true
 
+-- usa las imagenes que trae Roblox; si no cargan, se queda el simbolo de texto
+local function setIcon(button, asset, size)
+	local image = new("ImageLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit, Image = asset, Visible = false,
+	}, button)
+	local fallback = button.Text
+	task.spawn(function()
+		local loaded = false
+		pcall(function()
+			game:GetService("ContentProvider"):PreloadAsync({ image }, function(_, status)
+				loaded = status == Enum.AssetFetchStatus.Success
+			end)
+		end)
+		if loaded then
+			image.Visible = true
+			button.Text = ""
+		else
+			button.Text = fallback
+			warn("[OldUI] no cargo el icono " .. asset)
+		end
+	end)
+	return image
+end
+setIcon(menuBtn, "rbxasset://textures/ui/TopBar/coloredlogo.png", 24)
+local chatIcon = setIcon(chatBtn, "rbxasset://textures/ui/TopBar/chatOn.png", 24)
+
 local function refreshChat()
-	chatFrame.Visible = mode == "2020" and chatOpen
-	if mode == "2020" then defaultChat(false)
-	elseif mode == "2023" then defaultChat(chatOpen) end
+	chatFrame.Visible = mode ~= nil and chatOpen
+	if not chatOpen then box:ReleaseFocus() end
+	chatIcon.ImageTransparency = chatOpen and 0 or 0.5
+	if mode then defaultChat(false) end
+end
+
+-- 2023-2024 usa el mismo chat con esquinas redondas y fondo mas oscuro
+local frameCorner = new("UICorner", { CornerRadius = UDim.new(0, 0) }, chatFrame)
+local boxCorner = new("UICorner", { CornerRadius = UDim.new(0, 0) }, box)
+local function styleChat(old)
+	chatFrame.BackgroundColor3 = old and Color3.fromRGB(30, 30, 30) or Color3.fromRGB(25, 27, 29)
+	chatFrame.BackgroundTransparency = old and 0.5 or 0.3
+	box.BackgroundColor3 = old and Color3.new(1, 1, 1) or Color3.fromRGB(25, 27, 29)
+	box.BackgroundTransparency = old and 0.4 or 0.1
+	box.TextColor3 = old and Color3.new(0, 0, 0) or Color3.new(1, 1, 1)
+	box.PlaceholderColor3 = old and Color3.fromRGB(40, 40, 40) or Color3.fromRGB(180, 180, 180)
+	frameCorner.CornerRadius = UDim.new(0, old and 0 or 10)
+	boxCorner.CornerRadius = UDim.new(0, old and 0 or 8)
 end
 
 local function applyMode(m)
@@ -229,6 +278,7 @@ local function applyMode(m)
 	-- 2020-2022 cuadrados, 2023-2024 redondos
 	menuCorner.CornerRadius = UDim.new(0, old and 8 or 17)
 	chatCorner.CornerRadius = UDim.new(0, old and 8 or 17)
+	styleChat(old)
 	hideTopBar()
 	refreshChat()
 	notify("Barra nueva oculta. UI " .. (old and "2020-2022" or "2023-2024") .. " activada.")
@@ -261,7 +311,7 @@ task.spawn(function()
 	while alive do
 		if mode then
 			hideTopBar()
-			if mode == "2020" then defaultChat(false) end
+			defaultChat(false)
 		end
 		task.wait(1)
 	end
